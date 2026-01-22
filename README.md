@@ -59,10 +59,10 @@ make menuselect
 
 Enable:
 
-* Core sound packages
-* Music on Hold
-* Extra sound packages
-* Required add-ons
+- Core sound packages
+- Music on Hold
+- Extra sound packages
+- Required add-ons
 
 Build Asterisk:
 
@@ -189,9 +189,9 @@ sudo apt-get install apache2
 
 #### Apache Configuration
 
-* Change DocumentRoot from `/var/www/html` to `/home/username/www/html`
-* Set `AllowOverride All`
-* Update VirtualHost:
+- Change DocumentRoot from `/var/www/html` to `/home/username/www/html`
+- Set `AllowOverride All`
+- Update VirtualHost:
 
 ```
 /etc/apache2/sites-available/000-default.conf
@@ -253,11 +253,11 @@ https://docs.asterisk.org/Configuration/WebRTC/Configuring-Asterisk-for-WebRTC-C
 
 ### Requirements
 
-* Apache 2
-* PHP 8.2+
-* RAM: 2GB or higher
-* Composer 2+
-* SQLite 3+ (if used)
+- Apache 2
+- PHP 8.2+
+- RAM: 2GB or higher
+- Composer 2+
+- SQLite 3+ (if used)
 
 ---
 
@@ -269,14 +269,15 @@ composer install
 
 Update `.env`:
 
-* `APP_URL`
-* Database credentials
+- `APP_URL`
+- Database credentials
 
 Run:
 
 ```
 php artisan voip:install
 ```
+
 ## Directory Structure After Asterisk Installation (User Perspective)
 
 After installing and configuring Asterisk, the following directories **must exist** and should be owned by the `asterisk` user.  
@@ -286,16 +287,15 @@ This section helps verify that Asterisk is installed correctly and has proper pe
 
 ### Core Asterisk Directories
 
-| Directory | Purpose |
-|---------|--------|
-| `/etc/asterisk/` | Main configuration files |
-| `/var/lib/asterisk/` | Runtime data, sounds, MOH |
-| `/var/log/asterisk/` | Log files |
+| Directory              | Purpose                           |
+| ---------------------- | --------------------------------- |
+| `/etc/asterisk/`       | Main configuration files          |
+| `/var/lib/asterisk/`   | Runtime data, sounds, MOH         |
+| `/var/log/asterisk/`   | Log files                         |
 | `/var/spool/asterisk/` | Call files, voicemail, recordings |
-| `/usr/lib/asterisk/` | Asterisk modules |
+| `/usr/lib/asterisk/`   | Asterisk modules                  |
 
 ## Update `pjsip.conf` for SIP & WebRTC
-
 
 # Asterisk Post-Installation Configuration Guide
 
@@ -372,11 +372,13 @@ webrtc=yes
 ;pjsip accounts
 #tryinclude pjsipaccounts/*
 #tryinclude trunkpjsipsaccounts/*
-````
+```
+
 2. Update http.conf
 
 File Path: /etc/asterisk/http.conf
-````
+
+```
 [general]
 enabled=yes
 enablestatic=yes
@@ -387,11 +389,135 @@ tlsenable=yes
 tlsbindaddr=0.0.0.0:8089
 tlscertfile=/etc/asterisk/keys/asterisk.pem
 tlsprivatekey=/etc/asterisk/keys/asterisk.key
-````
+```
 
 3. Apply Changes
 
 Reload Asterisk to apply updates:
-````
+
+```
 asterisk -rx "core reload"
+
+```
+
+4. Firewall / Ports
+
+Ensure the following ports are open:
+
+| Port | Protocol | Purpose              |
+| ---- | :------: | -------------------- |
+| 5060 |   UDP    | SIP                  |
+| 5061 |   TLS    | Secure SIP           |
+| 8088 |   TCP    | HTTP                 |
+| 8089 |   TCP    | HTTPS / WSS (WebRTC) |
+
+5. Notes
+
+TLS certificates must exist at:
 ````
+/etc/asterisk/keys/asterisk.pem
+/etc/asterisk/keys/asterisk.key
+````
+
+**if not exist than follow** 
+1. Create a Directory for Keys
+
+- First, make sure the directory exists:
+````
+sudo mkdir -p /etc/asterisk/keys
+sudo chown asterisk:asterisk /etc/asterisk/keys
+sudo chmod 700 /etc/asterisk/keys
+````
+This ensures Asterisk has permission to read the key and certificate files.
+
+2. Generate a Private Key
+The private key is required to create the certificate. Use OpenSSL:
+
+````
+sudo openssl genrsa -out /etc/asterisk/keys/asterisk.key 2048
+````
+
+
+asterisk.key is your private key. Keep it safe.
+
+3. Generate a Certificate Signing Request (CSR)
+
+The CSR contains information about your domain and organization. It is used to generate the certificate.
+````
+sudo openssl req -new -key /etc/asterisk/keys/asterisk.key -out /etc/asterisk/keys/asterisk.csr
+````
+**OpenSSL will prompt you to fill in several fields:**
+
+````
+Country Name (2 letter code) [AU]: IN
+State or Province Name (full name) [Some-State]: Delhi
+Locality Name (eg, city) []: Delhi
+Organization Name (eg, company) [Company Ltd]: MyCompany
+Organizational Unit Name (eg, section) []: IT
+Common Name (eg, FQDN or YOUR name) []: mydomain.com
+Email Address []: admin@mydomain.com
+````
+
+**Important:**
+
+- The Common Name (CN) must match the domain you will use to access Asterisk (for WebRTC TLS).
+Example: pbx.mydomain.com
+
+- For local testing, you can use your server IP, e.g., 10.10.0.9.
+
+**4. Generate a Self-Signed Certificate**
+
+For testing or internal use, you can self-sign the certificate:
+
+````
+sudo openssl x509 -req -days 365 -in /etc/asterisk/keys/asterisk.csr -signkey /etc/asterisk/keys/asterisk.key -out /etc/asterisk/keys/asterisk.pem  
+
+````
+- days 365 = certificate valid for 1 year (adjustable).
+
+- asterisk.pem is the public certificate paired with your private key.
+
+
+**Now you have:**
+
+````
+/etc/asterisk/keys/asterisk.key   <-- private key
+/etc/asterisk/keys/asterisk.pem   <-- certificate
+
+
+````
+**5. (Optional) Verify the Certificate
+openssl x509 -in /etc/asterisk/keys/asterisk.pem -text -noout**
+
+You should see details like domain (CN), validity dates, and issuer.
+
+**6. Using CA-Signed Certificates (Optional for Production)**
+
+If you want browsers or WebRTC clients to trust your certificate, use a CA-signed certificate:
+
+1. Generate CSR as in Step 3.
+
+2. Submit asterisk.csr to a certificate authority (e.g., Let’s Encrypt, DigiCert, GoDaddy).
+
+3. Download the signed certificate.
+
+4. Replace asterisk.pem with the signed certificate.
+
+5. Keep asterisk.key unchanged.
+
+Example using Let’s Encrypt:
+
+````
+sudo apt install certbot
+sudo certbot certonly --standalone -d pbx.mydomain.com
+````
+
+**Link the certificate and key to /etc/asterisk/keys/:**
+````
+sudo ln -s /etc/letsencrypt/live/pbx.mydomain.com/fullchain.pem /etc/asterisk/keys/asterisk.pem
+
+sudo ln -s /etc/letsencrypt/live/pbx.mydomain.com/privkey.pem /etc/asterisk/keys/asterisk.key
+````
+Port 8089 is shared for HTTPS and WSS (WebRTC).
+
+Update external_media_address and external_signaling_address if using NAT or tunneling (e.g., ngrok).
