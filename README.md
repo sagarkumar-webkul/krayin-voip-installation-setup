@@ -375,7 +375,179 @@ webrtc=yes
 #tryinclude trunkpjsipsaccounts/*
 ```
 
-2. Update http.conf
+##  [SIMPLETRANS] – UDP Transport
+
+````
+[SIMPLETRANS]
+type=transport
+protocol=udp
+bind=0.0.0.0:5060
+````
+
+**What it does**
+
+- Creates a UDP SIP listener on port 5060
+
+- 0.0.0.0 = listen on all interfaces
+
+**Why it exists**
+
+- Used by classic SIP phones
+
+- Fast, widely supported
+
+**If misconfigured**
+
+- Phones won’t register
+
+- pjsip show transports won’t list it
+
+## [transport-tls] – Secure SIP (TLS)
+
+````
+[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:5061
+method=tlsv1_2
+cert_file=/etc/asterisk/keys/asterisk.pem
+priv_key_file=/etc/asterisk/keys/asterisk.key
+verify_client=no
+verify_server=no
+require_client_cert=no
+
+````
+
+**What it does**
+
+- Enables encrypted SIP
+
+- Listens on 5061
+
+- Uses TLS v1.2 only (means that a server, application, or network component is configured to exclusively accept Transport Layer Security (TLS) version 1.2 for encrypted communication)
+
+**Important fields**
+
+| Option                 | Meaning                  |
+| ---------------------- | ------------------------ |
+| cert_file              | Public cert              |
+| priv_key_file          | Private key              |
+| verify_client=no       | Don’t verify client cert |
+| verify_server=no       | Don’t verify server cert |
+| require_client_cert=no | Client cert not required |
+
+**Reality check**
+
+- This setup is encryption-only, not authentication-by-cert
+
+**Works fine for:**
+
+- SIP phones
+
+- Providers not using mTLS
+
+⚠️ If cert/key mismatch → TLS fails instantly
+
+
+##  [system] – PJSIP Engine Tuning
+
+````
+[system]
+type=system
+timer_t1=500
+timer_b=32000
+disable_tcp_switch=yes
+
+````
+
+
+
+**What this controls**
+
+Low-level SIP timers & protocol behavior
+| Option             | Meaning                    |
+| ------------------ | -------------------------- |
+| timer_t1           | SIP retransmit timer (ms)  |
+| timer_b            | INVITE timeout             |
+| disable_tcp_switch | Prevent UDP → TCP fallback |
+
+
+**Why this matters**
+
+- Helps WebRTC stability
+
+- Prevents random transport switching
+
+##  [global] – Global PJSIP Behavior
+````
+[global]
+type=global
+max_initial_qualify_time=0
+keep_alive_interval=90
+contact_expiration_check_interval=30
+default_voicemail_extension=*97
+unidentified_request_count=3
+unidentified_request_period=5
+unidentified_request_prune_interval=30
+mwi_tps_queue_high=500
+mwi_tps_queue_low=-1
+mwi_disable_initial_unsolicited=yes
+send_contact_status_on_update_registration=yes
+
+
+````
+
+**Key explanations (important ones)**
+
+🔹 Keepalive & Contacts
+
+- keep_alive_interval=90 → send SIP keepalive every 90s
+
+- Prevents NAT timeouts
+
+- contact_expiration_check_interval=30 → clean dead devices
+
+
+🔹 Security (VERY IMPORTANT)
+````
+unidentified_request_count=3
+unidentified_request_period=5
+````
+
+➡️ Blocks SIP scanners & brute-force attacks
+
+➡️ After 3 unknown requests in 5 seconds → blocked
+
+🔹 Voicemail
+
+````
+default_voicemail_extension=*97
+````
+
+*Default voicemail access code*
+
+🔹 MWI (Message Waiting Indicator)
+
+Controls voicemail notification load
+Good for large systems
+
+
+## [transport-wss] – WebRTC Secure WebSocket
+````
+[transport-wss]
+type=transport
+protocol=wss
+bind=0.0.0.0:8089
+````
+
+- What it does
+- Enables WebRTC SIP signaling
+- Runs over secure WebSocket (WSS)
+
+- Browsers cannot use UDP/TCP SIP
+-  They require WSS
+   
+## 2. Update http.conf
 
 File Path: /etc/asterisk/http.conf
 
@@ -391,6 +563,7 @@ tlsbindaddr=0.0.0.0:8089
 tlscertfile=/etc/asterisk/keys/asterisk.pem
 tlsprivatekey=/etc/asterisk/keys/asterisk.key
 ```
+
 
 3. Apply Changes
 
@@ -506,19 +679,11 @@ If you want browsers or WebRTC clients to trust your certificate, use a CA-signe
 
 5. Keep asterisk.key unchanged.
 
-Example using Let’s Encrypt:
 
-````
-sudo apt install certbot
-sudo certbot certonly --standalone -d pbx.mydomain.com
-````
 
-**Link the certificate and key to /etc/asterisk/keys/:**
-````
-sudo ln -s /etc/letsencrypt/live/pbx.mydomain.com/fullchain.pem /etc/asterisk/keys/asterisk.pem
-
-sudo ln -s /etc/letsencrypt/live/pbx.mydomain.com/privkey.pem /etc/asterisk/keys/asterisk.key
-````
 Port 8089 is shared for HTTPS and WSS (WebRTC).
+
+
+
 
 Update external_media_address and external_signaling_address if using NAT or tunneling (e.g., ngrok).
